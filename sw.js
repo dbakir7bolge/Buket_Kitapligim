@@ -1,5 +1,5 @@
 /* Tai_Soft Kitaplığım — versioned app-shell offline cache */
-const CACHE='taisoft-kitapligim-v3-20261204';
+const CACHE='taisoft-kitapligim-v2-20261204';
 const ASSETS=[
   './',
   './index.html',
@@ -7,11 +7,11 @@ const ASSETS=[
   './assets/styles.css',
   './assets/app.js',
   './assets/config.js',
-  './assets/cloud.js',
+  './assets/github-store.js',
   './assets/cover-ocr.js',
+  './data/library.json',
   './assets/logic.js',
   './assets/seed-data.js',
-  './data/books.json',
   './assets/tai-soft-logo.png',
   './assets/icon-192.png',
   './assets/icon-512.png',
@@ -84,19 +84,13 @@ self.addEventListener('fetch',event=>{
   if(request.method!=='GET')return;
   const url=new URL(request.url);
   if(url.origin!==self.location.origin)return;
-  // GitHub configuration and the public catalog should never be served stale while online.
-  if(url.pathname.endsWith('/data/books.json')){
-    const stable=new Request(new URL('./data/books.json',self.registration.scope));
-    event.respondWith(fetch(request).then(response=>{
-      if(response.ok){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(stable,copy));}
+  // Catalog must be network-first so shared users see new GitHub deployments.
+  if(url.pathname.endsWith('/data/library.json')){
+    event.respondWith(fetch(request,{cache:'no-store'}).then(response=>{
+      if(response.ok){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put('./data/library.json',copy));}
       return response;
-    }).catch(()=>caches.match(stable)));return;
-  }
-  if(url.pathname.endsWith('/assets/config.js')){
-    event.respondWith(fetch(request).then(response=>{
-      if(response.ok){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(request,copy));}
-      return response;
-    }).catch(()=>caches.match(request)));return;
+    }).catch(()=>caches.match('./data/library.json')));
+    return;
   }
   if(request.mode==='navigate'){
     event.respondWith(fetch(request).then(response=>{

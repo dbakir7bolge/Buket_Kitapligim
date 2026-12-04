@@ -105,8 +105,7 @@
       addedAt: /^\d{4}-\d\d-\d\d/.test(String(raw.addedAt||''))?String(raw.addedAt):new Date().toISOString(),
       source:raw.source==='gorsel'?'gorsel':'manual',needsReview:Boolean(raw.needsReview)
     };
-    const cv=String(raw.cover||'');
-    if(/^assets\/covers\/(?:seed-\d{3}\.webp|upload-[a-z0-9-]{10,80}\.(?:webp|png))$/i.test(cv) || /^https:\/\/[\w.-]+\/[\w%./?=&-]+$/i.test(cv)) result.cover=cv.slice(0,1000);
+    if(/^assets\/covers\/seed-\d{3}\.webp$/.test(String(raw.cover||'')) || /^assets\/covers\/custom\/[a-zA-Z0-9-]{1,130}\.(?:webp|jpg)$/.test(String(raw.cover||''))) result.cover=raw.cover;
     return result;
   }
   function parseCSV(src) {

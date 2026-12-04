@@ -1,9 +1,10 @@
-/* PUBLIC GitHub settings. Leave blank to auto-detect on username.github.io/REPO/.
-   For a custom domain or organization repository, explicitly set the values below.
-   NEVER put a GitHub PAT, password, client secret, or OAuth token in this file. */
-window.TAI_CONFIG={
-  githubOwner:'',       // e.g. 'my-github-username'
-  githubRepo:'',        // e.g. 'taisoft-kitapligim'
-  githubBranch:'main',
-  githubAdminLogin:''   // default: githubOwner; for organization repo enter your GitHub login
-};
+/* AYARLAR: GitHub Pages username.github.io/repo adresinde otomatik algılanır.
+ * Özel alan adı, kurum hesabı veya farklı dalda yayın için aşağıdakileri doldurun.
+ * Bu dosyaya ASLA token, şifre veya API gizli anahtarı yazmayın.
+ */
+window.TAI_GITHUB_CONFIG = Object.freeze({
+  owner: '',                 // örnek: 'github-kullanici-adiniz'
+  repo: '',                  // örnek: 'taisoft-kitapligim'
+  branch: 'main',
+  adminGithubUsername: ''    // boşsa owner ile aynı; kuruluş reposunda mutlaka doldurun
+});
