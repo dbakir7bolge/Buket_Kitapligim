@@ -105,14 +105,8 @@
       addedAt: /^\d{4}-\d\d-\d\d/.test(String(raw.addedAt||''))?String(raw.addedAt):new Date().toISOString(),
       source:raw.source==='gorsel'?'gorsel':'manual',needsReview:Boolean(raw.needsReview)
     };
-    // Yalnızca yerel seed görseli veya izinli Supabase Storage kapağı kabul edilir.
-    const cover=String(raw.cover||'');
-    if(/^assets\/covers\/seed-\d{3}\.webp$/.test(cover)) result.cover=cover;
-    else {
-      try{const u=new URL(cover); if(u.protocol==='https:' && u.hostname.endsWith('.supabase.co') &&
-        /^\/storage\/v1\/object\/public\/kitap-kapaklari\/cover-[a-z0-9-]+\.jpg$/i.test(u.pathname))result.cover=u.href.slice(0,700);
-      }catch(_){}
-    }
+    const cv=String(raw.cover||'');
+    if(/^assets\/covers\/(?:seed-\d{3}\.webp|upload-[a-z0-9-]{10,80}\.(?:webp|png))$/i.test(cv) || /^https:\/\/[\w.-]+\/[\w%./?=&-]+$/i.test(cv)) result.cover=cv.slice(0,1000);
     return result;
   }
   function parseCSV(src) {

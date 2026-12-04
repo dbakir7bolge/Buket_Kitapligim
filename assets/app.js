@@ -1,13 +1,74 @@
 (() => {
   'use strict';
-  const L=window.TaiLogic, C=window.TaiCloud, Cover=window.TaiCover, SEED=window.TAI_SEED_BOOKS || [], KEY='taisoft_kitapligim_v1';
-  const cloudOn=C.isEnabled(), readonlyLink=new URLSearchParams(location.search).get('view')==='1';
+  const L=window.TaiLogic, SEED=window.TAI_SEED_BOOKS || [], KEY='taisoft_kitapligim_v1';
   const q=(s,parent=document)=>parent.querySelector(s);
   const qa=(s,parent=document)=>[...parent.querySelectorAll(s)];
   const STATUS={owned:'Kitaplığımda',reading:'Okuyorum',finished:'Okudum',loaned:'Ödünç verdim',wishlist:'Alacaklarım'};
   const el={stats:q('#stats'),featured:q('#featuredBooks'),books:q('#libraryBooks'),wish:q('#wishlistBooks'),quick:q('#quickResults'),full:q('#fullResults')};
   let books=[],page='home',editingId=null,defaultAddStatus='owned',installEvent=null,stream=null,scanActive=false,scanRequest=0;
-  let admin=false,loadingBooks=false,saveBusy=false,coverBlob=null,coverOriginal=null,coverPreviewURL=null,ocrCandidates=[],loadSeq=0;
+  let cloud=window.TaiCloud.make(window.TAI_CONFIG);
+  const publicForced=new URLSearchParams(location.search).get('view')==='public';
+  let coverBlob=null,coverPreviewUrl=null,refreshSerial=0;
+  const canEdit=()=>Boolean(cloud.configured&&cloud.isAdmin?.()&&!publicForced);
+  function mustAdmin(){if(canEdit())return true;toast('Bu işlem yalnızca yetkili yöneticiye açıktır.',true);return false;}
+  function setAccess(message,kind=''){
+    document.body.classList.toggle('is-admin',canEdit());
+    document.body.classList.toggle('viewer-only',!canEdit());
+    q('#accessBanner').textContent=message;q('#accessBanner').className='access-banner '+kind;
+    q('#authBtn').textContent=canEdit()?'Yönetici · Çıkış':'Yönetici Girişi';
+    q('#authBtn').hidden=publicForced;
+    q('#libraryFilter').querySelector('option[value=wishlist]').hidden=!canEdit();
+    if(!canEdit()&&q('#libraryFilter').value==='wishlist')q('#libraryFilter').value='all';
+    q('#cloudLabel').innerHTML=canEdit()?'<span class="dot"></span> GitHub kataloğu · Yönetici':'<span class="dot"></span> Paylaşıma açık · Salt okunur';
+    renderAll();
+    if(!canEdit()&&page!=='library')setPage('library');
+  }
+  async function refreshCloud(){
+    const serial=++refreshSerial;
+    if(!cloud.configured){books=initialBooks();setAccess('Tanıtım modu: 57 başlangıç kitabı görüntüleniyor. GitHub Pages adresinde depo otomatik tanınır veya assets/config.js dosyasıyla ayarlanır.','warning');return;}
+    try{
+      const current=await cloud.read(canEdit());if(serial!==refreshSerial)return;
+      books=current;
+      if(!canEdit())try{localStorage.setItem(KEY+'_public_snapshot',JSON.stringify(books));}catch(e){}
+      setAccess(canEdit()?'GitHub yöneticisi etkin. Değişiklikler depoya commit edilir; paylaşılan sitede yeni sürüm yayınlanınca görünür.':'Salt okunur GitHub kitaplığı. Kayıtlar görüntülenebilir ancak değiştirilemez.',canEdit()?'admin':'');
+    }catch(e){
+      if(serial!==refreshSerial)return;
+      if(!canEdit())try{
+        const cached=JSON.parse(localStorage.getItem(KEY+'_public_snapshot')||'[]');
+        if(Array.isArray(cached)&&cached.length)books=cached.map(L.sanitizeBook).filter(Boolean);
+      }catch(_e){}
+      setAccess('GitHub kataloğu okunamadı. '+(books.length?'Önceki salt okunur kopya gösteriliyor.':'data/books.json ve depo ayarlarını kontrol edin.')+' ('+String(e.message||'hata').slice(0,140)+')','warning');
+    }
+  }
+  async function initializeCloud(){
+    await refreshCloud();
+  }
+  async function doLogin(e){
+    e.preventDefault();if(!cloud.configured){toast('GitHub depo ayarlarını tamamlayın.',true);return;}
+    const token=q('#adminToken').value.trim(),btn=q('#loginBtn');
+    btn.disabled=true;btn.textContent='GitHub doğrulanıyor...';
+    try{
+      const session=await cloud.loginWithToken(token);
+      q('#adminToken').value='';closeDialog('authDialog');await refreshCloud();
+      toast('GitHub yöneticisi doğrulandı: '+session.login);
+    }catch(err){q('#adminToken').value='';q('#authMessage').textContent='Giriş reddedildi: '+(err.message||'İşlem başarısız');toast('Yönetici girişi başarısız.',true);}
+    finally{btn.disabled=false;btn.textContent='GitHub ile Yetkilendir';}
+  }
+  async function doAuthButton(){
+    if(publicForced)return;
+    if(canEdit()){
+      if(!confirm('Yönetici oturumu kapatılsın mı?'))return;
+      cloud.logout();await refreshCloud();toast('Yönetici oturumu kapandı.');return;
+    }
+    if(!cloud.configured){toast('Yönetici girişi için assets/config.js içindeki GitHub depo ayarlarını kontrol edin.',true);return;}
+    q('#authMessage').textContent=`Bu depo için yetkili GitHub hesabı: ${cloud.admin}. Fine-grained token yalnızca bellekte tutulur, saklanmaz.`;
+    openDialog('authDialog');
+  }
+  async function shareLink(){
+    const link=new URL(location.href);link.searchParams.set('view','public');link.hash='';
+    try{if(!navigator.clipboard?.writeText)throw Error('Clipboard API unavailable');await navigator.clipboard.writeText(link.toString());toast('Salt okunur kitaplık bağlantısı kopyalandı.');}
+    catch(e){window.prompt('Paylaşılabilir bağlantıyı kopyalayın:',link.toString());}
+  }
 
   function escapeHTML(value) {return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
   function toast(message,bad=false){
@@ -15,51 +76,9 @@
     setTimeout(()=>d.remove(),4800);
   }
   function initialBooks(){return SEED.map(x=>L.sanitizeBook(x)).filter(Boolean);}
-  function loadBooks(){
-    if(cloudOn){try{const cached=JSON.parse(localStorage.getItem(KEY+'_cloud_cache')||'[]');return Array.isArray(cached)?cached.map(L.sanitizeBook).filter(Boolean):[];}catch(_){return [];}}
-    try{
-      const value=localStorage.getItem(KEY);
-      if(value===null)return initialBooks();
-      const parsed=JSON.parse(value);
-      if(!Array.isArray(parsed))throw Error('Geçersiz kayıt yapısı');
-      return parsed.map(L.sanitizeBook).filter(Boolean);
-    }catch(e){setTimeout(()=>toast('Kaydedilmiş veriler okunamadı; başlangıç kitapları açıldı. Eski verileri silmeden önce yedeğinizi kontrol edin.',true),200);return initialBooks();}
-  }
-  function saveCache(){
-    if(!cloudOn)return;
-    try{localStorage.setItem(KEY+'_cloud_cache',JSON.stringify(books));}catch(_){toast('Çevrimdışı önbelleğe veri yazılamadı.',true);}
-  }
-  function canEdit(){return cloudOn&&admin&&!readonlyLink;}
-  function updateRoleUI(){
-    const writable=canEdit();
-    qa('.admin-only').forEach(e=>{e.classList.toggle('role-hidden',!writable);e.classList.toggle('role-granted',writable);});
-    q('#loginNav').hidden=!cloudOn||readonlyLink||admin;
-    q('#logoutBtn').hidden=!cloudOn||readonlyLink||!admin;
-    q('#roleChip').textContent=writable?'Yönetici': 'Salt Okunur';
-    q('#dataMode').innerHTML=cloudOn?'<span class="dot"></span> Bulut kataloğu · Paylaşılabilir':'<span class="dot"></span> Örnek katalog · Sadece görüntüleme';
-    const note=q('#modeNotice');
-    note.className='mode-notice'+(writable?' admin':!cloudOn?' warning':'');
-    note.textContent=!cloudOn?'Örnek katalog görüntüleniyor. Güvenli yönetici girişi ve paylaşım için Supabase ayarlarını kurulum kılavuzuna göre tamamlayın. Bu modda veri değiştirilemez.':
-      readonlyLink?'Paylaşılan görünüm: kitaplar görüntülenebilir ve kontrol edilebilir; ekleme, silme, düzenleme kapalıdır.':
-      writable?'Yönetici oturumu açık. Tüm cihazlar aynı bulut kataloğunu görür; kapak görüntüsünden kitap ekleyebilirsiniz.':
-      'Salt okunur kitaplık. Düzenleme için sağ üstten Yönetici Girişi yapın.';
-  }
-  async function loadCloudBooks(){
-    if(!cloudOn)return;
-    const seq=++loadSeq;loadingBooks=true;
-    try{
-      const fetched=await C.fetchBooks();
-      if(seq!==loadSeq)return;
-      books=fetched.map(L.sanitizeBook).filter(Boolean);saveCache();renderAll();
-    }catch(e){if(seq===loadSeq)toast('Bulut kataloğu alınamadı. Kayıtlı çevrimdışı kopya görüntüleniyor: '+e.message,true);}
-    finally{if(seq===loadSeq){loadingBooks=false;updateRoleUI();}}
-  }
-  function requireAdmin(){
-    if(canEdit())return true;
-    toast('Bu işlem yalnızca yönetici hesabıyla yapılabilir.',true);return false;
-  }
   function countOwned(){return books.filter(L.isOwned).length;}
   function setPage(next){
+    if(!canEdit()&&next!=='library')next='library';
     page=next;
     qa('.page').forEach(x=>x.classList.toggle('active',x.id==='page-'+next));
     qa('[data-page]').forEach(x=>x.classList.toggle('active',x.dataset.page===next));
@@ -73,7 +92,8 @@
   const styles=['linear-gradient(130deg,#182d4c,#4c86a2)','linear-gradient(145deg,#80485b,#cd7a70)','linear-gradient(150deg,#285c5f,#8aafa5)','linear-gradient(160deg,#584d83,#9d97d8)','linear-gradient(130deg,#92714d,#e4ba75)'];
   function bookCard(b){
     const idx=Number((b.id||'').replace(/\D/g,''))||b.title.length;
-    const image=b.cover ? `<img loading="lazy" src="${escapeHTML(b.cover.startsWith('https://')?b.cover:'./'+b.cover)}" alt="${escapeHTML(b.title)} kitap kapağı">` : `<div class="cover-placeholder">${escapeHTML(b.title)}</div>`;
+    const coverUrl=b.cover && (/^https:\/\//.test(b.cover)?b.cover:'./'+b.cover);
+    const image=coverUrl ? `<img loading="lazy" referrerpolicy="no-referrer" src="${escapeHTML(coverUrl)}" alt="${escapeHTML(b.title)} kitap kapağı">` : `<div class="cover-placeholder">${escapeHTML(b.title)}</div>`;
     return `<article class="book-card">
       <div class="book-cover" style="background:${styles[idx%styles.length]}">${image}${b.copies>1?`<span class="book-badge">${b.copies} adet</span>`:''}</div>
       <h3 title="${escapeHTML(b.title)}">${escapeHTML(b.title)}</h3>
@@ -123,7 +143,7 @@
     } else if(hits.length){
       kind='warn';icon='!';title='BENZER KİTAP / SERİ TESPİT EDİLDİ';details='Tam eşleşme bulunmadı. Aşağıdaki benzer kitapların farklı seri ciltleri veya baskılar olabileceğini kontrol et.';
     } else {
-      kind='unknown';icon='?';title='MEVCUT KAYITLARDA BULUNAMADI';details='Katalogda eşleşme yok. Bu sonuç, kitabın kesinlikle sende olmadığı anlamına gelmez.';
+      kind='unknown';icon='?';title='MEVCUT KAYITLARDA BULUNAMADI';details='Paylaşılan katalogda eşleşme yok. Bu sonuç, kitabın kesinlikle bulunmadığı anlamına gelmez.';
     }
     const content=`<div class="match-alert ${kind}"><div class="match-icon">${icon}</div><div><strong>${title}</strong><p>${details}</p>${hits.length?`<p>${hits.slice(0,4).map(h=>`<span style="display:inline-block;margin:4px 7px 0 0">${h.match==='series'?'Seri: ':h.match==='similar'?'Benzer: ':''}${escapeHTML(h.book.title)} (${STATUS[h.book.status]||'Kayıtlı'})</span>`).join('')}</p>`:''}</div></div>`;
     target.innerHTML=content;
@@ -136,17 +156,16 @@
     }
   }
   function openBook(b=null,wish=false){
-    if(!requireAdmin())return;
-    clearSelectedCover();
+    if(!mustAdmin())return;
+    discardScreenshot();
     editingId=b?.id||null;defaultAddStatus=wish?'wishlist':'owned';q('#bookDialogTitle').textContent=b?'Kitabı Düzenle':(wish?'Alacaklarıma Ekle':'Yeni Kitap Ekle');
     q('#bookForm').reset();const values=b||{status:defaultAddStatus,copies:1,format:'basılı'};
+    if(b?.cover){const link=/^https:\/\//.test(b.cover)?b.cover:'./'+b.cover;q('#coverPreview').src=link;q('#coverPreview').hidden=false;}
     for(const key of ['title','author','isbn','series','volume','status','copies','format','shelf','publisher','notes']) {
       const field=q('#bookForm').elements.namedItem(key);
       if(field)field.value=values[key]??'';
     }
-    q('#formDuplicate').innerHTML='';q('#isbnTip').textContent='';
-    if(b?.cover){q('#coverPreview').src=b.cover.startsWith('https://')?b.cover:'./'+b.cover;q('#coverPreviewWrap').hidden=false;q('#ocrStatus').textContent='Mevcut kapak. Değiştirmek için yeni görsel seçin.';q('#recognizeBtn').hidden=true;}
-    openDialog('bookDialog');q('#titleField').focus();
+    q('#formDuplicate').innerHTML='';q('#isbnTip').textContent='';openDialog('bookDialog');q('#titleField').focus();
   }
   function readForm(){
     const elements=q('#bookForm').elements;
@@ -169,41 +188,41 @@
     else hint.innerHTML='';
   }
   async function saveBook(e){
-    e.preventDefault();if(!requireAdmin()||saveBusy)return;
-    const raw=readForm();
-    if(!raw.title){toast('Kitap adı zorunludur.',true);q('#titleField').focus();return;}
-    if(raw.isbn && !L.validISBN(raw.isbn)){toast('ISBN kontrol basamağı geçersiz.',true);q('#isbnField').focus();return;}
-    const original=editingId?books.find(b=>b.id===editingId):null;
-    const data=L.sanitizeBook({...raw,id:editingId||L.uniqueId(),addedAt:original?.addedAt||new Date().toISOString()});
-    if(!data){toast('Geçersiz kitap bilgisi.',true);return;}
-    const exact=candidateMatches(data.title,data.isbn,data.author,editingId).find(m=>['exact','isbn'].includes(m.match));
-    if(exact&&!confirm('Bu kitap zaten kayıtlı: '+exact.book.title+'\nYine de ayrı bir kayıt oluşturmak istiyor musunuz?'))return;
-    if(original){data.cover=original.cover;data.source=original.source;}
-    saveBusy=true;const saveBtn=q('#bookForm button[type=submit]');saveBtn.disabled=true;saveBtn.textContent='Kaydediliyor...';
+    e.preventDefault();if(!mustAdmin())return;
+    const btn=q('#bookForm button[type=submit]');btn.disabled=true;
     try{
-      if(coverBlob)data.cover=await C.uploadCover(coverBlob);
-      if(original)await C.updateBook(data);else await C.addBook(data);
-      closeDialog('bookDialog');clearSelectedCover();await loadCloudBooks();
-      toast(original?'Kitap güncellendi.':'Kitap eklendi.');
-    }catch(e){toast('Kaydetme başarısız: '+e.message,true);}
-    finally{saveBusy=false;saveBtn.disabled=false;saveBtn.textContent='Kaydet';}
+      const raw=readForm();
+      if(!raw.title){toast('Kitap adı zorunludur.',true);q('#titleField').focus();return;}
+      if(raw.isbn&&!L.validISBN(raw.isbn)){toast('ISBN kontrol basamağı geçersiz.',true);return;}
+      const previous=editingId?books.find(b=>b.id===editingId):null;
+      const data=L.sanitizeBook({...raw,id:editingId||L.uniqueId(),addedAt:previous?.addedAt||new Date().toISOString(),cover:previous?.cover||''});
+      if(!data)throw Error('Geçersiz kitap bilgisi.');
+      const exact=candidateMatches(data.title,data.isbn,data.author,editingId).find(m=>['exact','isbn'].includes(m.match));
+      if(exact&&!confirm('Bu kitap zaten kayıtlı: '+exact.book.title+'\nYine de ayrı kayıt oluşturulsun mu?'))return;
+      if(coverBlob && data.status!=='wishlist'){data.cover=await cloud.uploadCover(coverBlob);data.source='manual';}
+      else if(coverBlob && data.status==='wishlist'){data.cover='';toast('Özel Alacaklarım kaydının kapağı herkese açık depoya yüklenmedi.');}
+      await cloud.upsert(data);
+      const wasEdit=Boolean(editingId);closeDialog('bookDialog');discardScreenshot();await refreshCloud();
+      toast(wasEdit?'Kitap GitHub deposunda güncellendi.':'Yeni kitap GitHub deposuna kaydedildi.');
+    }catch(e){toast('Kaydetme hatası: '+(e.message||e),true);}
+    finally{btn.disabled=false;}
   }
   async function removeBook(id){
-    if(!requireAdmin())return;
+    if(!mustAdmin())return;
     const b=books.find(x=>x.id===id);if(!b)return;
-    if(!confirm(`"${b.title}" kaydını silmek istiyor musunuz?`))return;
-    try{await C.deleteBook(id);await loadCloudBooks();toast('Kitap kaydı silindi.');}
-    catch(e){toast('Silinemedi: '+e.message,true);}
+    if(!confirm(`"${b.title}" GitHub kataloğundan silinsin mi?`))return;
+    try{await cloud.remove(id);await refreshCloud();toast('Kitap GitHub kataloğundan silindi.');}
+    catch(e){toast('Silme reddedildi: '+(e.message||e),true);}
   }
   function downloadFile(filename,type,contents){
     const blob=new Blob([contents],{type}),url=URL.createObjectURL(blob),link=document.createElement('a');
     link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
   }
   function stamp(){return new Date().toISOString().slice(0,10);}
-  function exportJSON(){if(!requireAdmin())return;downloadFile(`TaiSoft_Kitapligim_${stamp()}.json`,'application/json;charset=utf-8',JSON.stringify({app:'TaiSoft Kitaplığım',version:1,exportedAt:new Date().toISOString(),books},null,2));toast('JSON yedeği indirildi.');}
-  function exportCSV(){if(!requireAdmin())return;downloadFile(`TaiSoft_Kitapligim_${stamp()}.csv`,'text/csv;charset=utf-8',L.toCSV(books));toast('Excel uyumlu CSV oluşturuldu.');}
+  function exportJSON(){if(!mustAdmin())return;downloadFile(`TaiSoft_Kitapligim_${stamp()}.json`,'application/json;charset=utf-8',JSON.stringify({app:'TaiSoft Kitaplığım',version:1,exportedAt:new Date().toISOString(),books},null,2));toast('JSON yedeği indirildi.');}
+  function exportCSV(){if(!mustAdmin())return;downloadFile(`TaiSoft_Kitapligim_${stamp()}.csv`,'text/csv;charset=utf-8',L.toCSV(books));toast('Excel uyumlu CSV oluşturuldu.');}
   async function importFile(file){
-    if(!file||!requireAdmin())return;
+    if(!mustAdmin()||!file)return;
     try {
       if(file.size>12*1024*1024)throw new Error('En fazla 12 MB dosya içe aktarılabilir.');
       const text=await file.text();
@@ -214,9 +233,124 @@
       if(incoming.length>20000)throw new Error('Bir seferde en fazla 20.000 kayıt alınabilir.');
       const result=L.mergeBooks(books,incoming);
       if(!result.added){toast(`Yeni kayıt yok. ${result.skipped} tekrar/geçersiz satır atlandı.`);return;}
-      const newBooks=result.books.slice(books.length);
-      await C.addMany(newBooks);await loadCloudBooks();closeDialog('dataDialog');toast(`${result.added} kitap buluta eklendi, ${result.skipped} satır atlandı.`);
+      await cloud.batchInsert(result.books.filter(x=>!books.some(b=>b.id===x.id)));await refreshCloud();closeDialog('dataDialog');toast(`${result.added} kitap eklendi, ${result.skipped} satır atlandı.`);
     }catch(e){toast('İçe aktarma hatası: '+e.message,true);}
+  }
+  let coverCandidates=[];
+  function discardScreenshot(){
+    coverBlob=null;coverCandidates=[];
+    if(coverPreviewUrl){URL.revokeObjectURL(coverPreviewUrl);coverPreviewUrl=null;}
+    q('#coverPreview').hidden=true;q('#coverPreview').removeAttribute('src');
+    q('#coverScreenshot').value='';q('#ocrTextInput').value='';q('#ocrStatus').textContent='OCR için internet gerekir.';
+    q('#coverCandidates').innerHTML='';q('#coverSearchBtn').disabled=true;q('#coverOcrBtn').disabled=true;
+  }
+  async function selectScreenshot(file){
+    if(!mustAdmin()||!file)return;
+    if(!['image/jpeg','image/png','image/webp'].includes(file.type)){toast('PNG, JPG veya WebP seçin.',true);return;}
+    if(file.size>12*1024*1024){toast('En fazla 12 MB görsel kabul edilir.',true);return;}
+    try{
+      const tmp=URL.createObjectURL(file);let image;
+      try{image=await new Promise((resolve,reject)=>{const pic=new Image();pic.onload=()=>resolve(pic);pic.onerror=()=>reject(Error('Görsel açılamadı.'));pic.src=tmp;});}
+      finally{URL.revokeObjectURL(tmp);}
+      const max=1000,ratio=Math.min(1,max/Math.max(image.naturalWidth,image.naturalHeight));
+      const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.naturalWidth*ratio));canvas.height=Math.max(1,Math.round(image.naturalHeight*ratio));
+      canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',.83));
+      if(!blob)throw Error('Görsel işlenemedi.');
+      coverBlob=blob;
+      if(coverPreviewUrl)URL.revokeObjectURL(coverPreviewUrl);
+      coverPreviewUrl=URL.createObjectURL(blob);
+      q('#coverPreview').src=coverPreviewUrl;q('#coverPreview').hidden=false;
+      q('#coverOcrBtn').disabled=false;q('#coverSearchBtn').disabled=true;
+      q('#ocrStatus').textContent=`Kapak seçildi (${Math.round(blob.size/1024)} KB). Bilgileri tanımak için düğmeye basın.`;
+      q('#coverCandidates').innerHTML='';q('#ocrTextInput').value='';
+      if(blob.type!=='image/webp')q('#ocrStatus').textContent='Bu cihaz WebP kodlamasını desteklemiyor; PNG kapak yüklemesi kullanılacak.';
+      if(navigator.onLine)await recognizeCover();
+      else q('#ocrStatus').textContent='Çevrimdışı: Otomatik tanıma için internet gerekir, bilgiler elle doldurulabilir.';
+    }catch(e){toast('Görsel açılamadı: '+e.message,true);}
+  }
+  function loadOCRLibrary(){
+    if(window.Tesseract?.createWorker)return Promise.resolve();
+    if(window.__taiOcrLoading)return window.__taiOcrLoading;
+    window.__taiOcrLoading=new Promise((resolve,reject)=>{
+      const tag=document.createElement('script');tag.src='https://cdn.jsdelivr.net/npm/tesseract.js@6/dist/tesseract.min.js';
+      tag.onload=()=>window.Tesseract?.createWorker?resolve():reject(Error('OCR modülü açılamadı.'));
+      tag.onerror=()=>reject(Error('OCR modülü indirilemedi. İnternet bağlantısını kontrol edin.'));
+      document.head.append(tag);
+    }).catch(e=>{window.__taiOcrLoading=null;throw e;});
+    return window.__taiOcrLoading;
+  }
+  async function recognizeCover(){
+    if(!mustAdmin()||!coverBlob)return;
+    const btn=q('#coverOcrBtn');btn.disabled=true;
+    let worker=null;
+    try{
+      q('#ocrStatus').textContent='Türkçe/İngilizce metin okuma motoru yükleniyor...';
+      await loadOCRLibrary();
+      worker=await window.Tesseract.createWorker('tur+eng',1,{logger:m=>{
+        if(m.status==='recognizing text')q('#ocrStatus').textContent='Kapak okunuyor: %'+Math.round((m.progress||0)*100);
+      }});
+      const {data}=await worker.recognize(coverBlob);
+      const raw=String(data?.text||'').trim();
+      if(!raw){q('#ocrStatus').textContent='Metin algılanamadı. Daha net bir ekran görüntüsü deneyin.';return;}
+      q('#ocrTextInput').value=raw;q('#coverSearchBtn').disabled=false;
+      const found=window.TaiCover.extractISBN(raw);
+      if(found&&!q('#isbnField').value)q('#isbnField').value=found;
+      q('#ocrStatus').textContent='Metin okundu. Kitap kataloglarında eşleşme aranıyor...';
+      await searchCoverText();
+    }catch(e){q('#ocrStatus').textContent='OCR çalışmadı: '+(e.message||e)+' — kitap bilgilerini elle yazabilirsiniz.';toast('Görselden tanıma tamamlanamadı.',true);}
+    finally{if(worker)try{await worker.terminate();}catch(e){}btn.disabled=false;}
+  }
+  function applyCoverCandidate(b){
+    if(!canEdit())return;
+    q('#titleField').value=b.title||'';
+    q('#authorField').value=b.author_name?.[0]||'';
+    if(b.publisher?.length)q('#publisherField').value=b.publisher[0];
+    if(!q('#isbnField').value){
+      // Different editions have different ISBNs; only add if explicitly read from the cover.
+      const coverIsbn=window.TaiCover.extractISBN(q('#ocrTextInput').value);
+      if(coverIsbn)q('#isbnField').value=coverIsbn;
+    }
+    duplicateHint();
+    toast('Başlık ve yazar önerisi dolduruldu. Kaydetmeden önce bilgileri kontrol edin.');
+  }
+  function showCoverCandidates(list){
+    coverCandidates=list;
+    q('#coverCandidates').innerHTML=list.map((b,i)=>`<button class="cover-candidate" type="button" data-candidate="${i}"><span><b>${escapeHTML(b.title)}</b><small>${escapeHTML(b.author_name?.[0]||'Yazar bulunamadı')} · ${escapeHTML(b.publisher?.[0]||'Yayınevi bilinmiyor')}</small></span><span>${Math.round(b.confidence*100)}%<small>Seç ↗</small></span></button>`).join('');
+  }
+  async function searchCoverText(){
+    if(!mustAdmin())return;
+    const text=q('#ocrTextInput').value.trim();
+    if(!text){toast('Önce kapaktan metin okuyun veya bir başlık yazın.',true);return;}
+    const button=q('#coverSearchBtn');button.disabled=true;
+    const isbn=window.TaiCover.extractISBN(text);
+    const queries=window.TaiCover.queries(text);
+    const list=isbn?[{isbn}]:queries.slice(0,5).map(title=>({title}));
+    if(!list.length){q('#ocrStatus').textContent='Anlamlı bir başlık algılanamadı; metni düzenleyin.';button.disabled=false;return;}
+    q('#ocrStatus').textContent='Open Library kataloğunda kitaplar aranıyor...';
+    try{
+      const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),11000);
+      let responses;
+      try{
+        responses=await Promise.all(list.map(async c=>{
+          const params=new URLSearchParams({...c,limit:'12',fields:'key,title,author_name,publisher,first_publish_year,isbn,cover_i'});
+          const response=await fetch('https://openlibrary.org/search.json?'+params.toString(),{signal:controller.signal});
+          if(!response.ok)return [];
+          return (await response.json()).docs||[];
+        }));
+      }finally{clearTimeout(timer);}
+      const unique=new Map();for(const docs of responses)for(const d of docs){const key=d.key||d.title+'|'+d.author_name?.[0];if(!unique.has(key))unique.set(key,d);}
+      const ranked=window.TaiCover.selectCandidates([...unique.values()],text,queries[0]||'');
+      if(!ranked.length){q('#ocrStatus').textContent='Katalogda eşleşme bulunamadı. Metni düzenleyebilir veya bilgileri elle girebilirsiniz.';
+        if(!q('#titleField').value&&queries.length)q('#titleField').value=queries[0];
+        duplicateHint();return;
+      }
+      showCoverCandidates(ranked);
+      if(isbn||(ranked[0].confidence>=.76&&(ranked.length===1||ranked[0].confidence-ranked[1].confidence>.08))){
+        applyCoverCandidate(ranked[0]);q('#ocrStatus').textContent='Yüksek olasılıklı eşleşme otomatik dolduruldu. Sonucu ve baskıyı doğrulayın.';
+      }else q('#ocrStatus').textContent='Olası kitaplar bulundu. Doğru sonucu aşağıdan seçin; otomatik eşleşme kesin değildir.';
+    }catch(e){q('#ocrStatus').textContent='Katalog sorgusu başarısız. Metni elle düzelterek tekrar deneyin.';toast('Çevrimiçi katalog erişilemedi.',true);}
+    finally{button.disabled=false;}
   }
   async function isbnLookup(){
     const isbn=L.cleanISBN(q('#isbnField').value);
@@ -265,105 +399,6 @@
       };requestAnimationFrame(loop);
     }catch(e){q('#scanMessage').textContent='Kamera açılamadı. Kamera iznini kontrol edin veya ISBN numarasını elle girin.';stopScan();}
   }
-  function clearSelectedCover(){
-    coverBlob=null;coverOriginal=null;ocrCandidates=[];
-    if(coverPreviewURL){URL.revokeObjectURL(coverPreviewURL);coverPreviewURL=null;}
-    q('#coverPreview').removeAttribute('src');q('#coverPreviewWrap').hidden=true;
-    q('#recognizeBtn').hidden=false;q('#ocrStatus').textContent='';q('#ocrResults').innerHTML='';
-  }
-  async function compressCover(file){
-    const img=new Image();const url=URL.createObjectURL(file);
-    try{
-      await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(new Error('Görsel çözümlenemedi.'));img.src=url;});
-      if(!img.naturalWidth||!img.naturalHeight)throw new Error('Görsel boyutu geçersiz.');
-      const ratio=Math.min(1,700/img.naturalWidth,1000/img.naturalHeight);
-      const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.naturalWidth*ratio));canvas.height=Math.max(1,Math.round(img.naturalHeight*ratio));
-      const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Görsel işleme desteklenmiyor.');
-      ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
-      let blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('JPEG dönüştürülemedi.')),'image/jpeg',0.77));
-      if(blob.size>950000){blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('Kapak sıkıştırılamadı.')),'image/jpeg',0.48));}
-      if(blob.size>1024*1024)throw new Error('Kapak 1 MB sınırını aştı. Daha küçük fotoğraf deneyin.');
-      return blob;
-    }finally{URL.revokeObjectURL(url);}
-  }
-  async function selectCover(file){
-    if(!file||!requireAdmin())return;
-    if(file.size>12*1024*1024){toast('En fazla 12 MB JPG, PNG veya WEBP görsel seçilebilir.',true);return;}
-    if(!['image/jpeg','image/png','image/webp'].includes(file.type)){toast('JPG, PNG veya WEBP görsel yükleyin.',true);return;}
-    try{
-      const prepared=await compressCover(file);
-      clearSelectedCover();coverBlob=prepared;coverOriginal=file;coverPreviewURL=URL.createObjectURL(prepared);
-      q('#coverPreview').src=coverPreviewURL;q('#coverPreviewWrap').hidden=false;
-      q('#ocrStatus').textContent='Kapak seçildi. “Kapağı Oku ve Bilgileri Bul” düğmesine basın.';
-    }catch(e){toast('Kapak açılamadı: '+e.message,true);}
-  }
-  function loadOCRScript(){
-    if(window.Tesseract)return Promise.resolve();
-    return new Promise((resolve,reject)=>{
-      const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
-      script.async=true;script.onload=()=>window.Tesseract?resolve():reject(new Error('OCR kütüphanesi bulunamadı.'));
-      script.onerror=()=>{script.remove();reject(new Error('OCR bileşeni indirilemedi. İnternet bağlantısını kontrol edin.'));};
-      document.head.appendChild(script);
-    });
-  }
-  async function searchCatalogue(query,signal){
-    const params=new URLSearchParams({q:query,limit:'12',fields:'title,author_name,isbn,publisher'});
-    const res=await fetch('https://openlibrary.org/search.json?'+params,{signal});
-    if(!res.ok)throw new Error('Katalog servisine erişilemiyor.');
-    const d=await res.json();
-    return (d.docs||[]).map(b=>({title:b.title||'',author:b.author_name?.[0]||'',isbn:(b.isbn||[]).find(L.validISBN)||'',publisher:b.publisher?.[0]||''}));
-  }
-  function applyOCRBook(b){
-    if(!canEdit())return;
-    for(const name of ['title','author','isbn','publisher']){
-      if(b[name])q('#bookForm').elements.namedItem(name).value=String(b[name]);
-    }
-    duplicateHint();
-    q('#ocrStatus').textContent='Önerilen bilgiler forma aktarıldı. Bilgileri doğrulayıp Kaydet düğmesini kullanın.';
-    toast('Kapak bilgileri dolduruldu. Kaydetmeden önce kontrol edin.');
-  }
-  async function recognizeCover(){
-    if(!coverOriginal||!requireAdmin())return;
-    const btn=q('#recognizeBtn');btn.disabled=true;btn.textContent='Kapak analiz ediliyor...';
-    q('#ocrResults').innerHTML='';q('#ocrStatus').textContent='Görsel üzerindeki yazılar okunuyor (Türkçe + İngilizce)...';
-    try{
-      await loadOCRScript();
-      let worker;let result;
-      try{
-        try{worker=await window.Tesseract.createWorker('tur+eng');}
-        catch(_){worker=await window.Tesseract.createWorker('eng');}
-        result=await worker.recognize(coverOriginal);
-      }finally{if(worker)await worker.terminate();}
-      const recognized=String(result?.data?.text||'').trim();
-      if(!recognized)throw new Error('Kapakta okunabilir yazı bulunamadı. Fotoğrafı daha net çekin.');
-      const foundIsbn=Cover.isbn(recognized);
-      q('#ocrStatus').textContent='Yazılar okundu. Kitaplar karşılaştırılıyor...';
-      const local=Cover.select(books,recognized,6);
-      const remote=[];
-      if(navigator.onLine){
-        const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),11000);
-        try{
-          const searchTerms=foundIsbn?[foundIsbn,...Cover.queries(recognized).slice(0,2)]:Cover.queries(recognized).slice(0,3);
-          for(const phrase of searchTerms){
-            try{remote.push(...await searchCatalogue(phrase,controller.signal));}catch(_){/* OCR önerisi korunur */}
-          }
-        }finally{clearTimeout(timer);}
-      }
-      ocrCandidates=Cover.select([...local,...remote],recognized,8);
-      if(foundIsbn)ocrCandidates=ocrCandidates.map(b=>({ ...b,isbn:b.isbn||foundIsbn }));
-      if(!ocrCandidates.length){
-        const lines=Cover.lines(recognized);const guess={title:lines[0]||'',author:'',isbn:foundIsbn};
-        ocrCandidates=guess.title?[guess]:[];
-      }
-      q('#ocrResults').innerHTML=`<strong>Kapaktan çıkarılan öneriler</strong>`+
-        (ocrCandidates.length?ocrCandidates.map((b,i)=>`<div class="ocr-candidate"><div><b>${escapeHTML(b.title)}</b><span>${escapeHTML(b.author||'Yazar bulunamadı')} · ${b.score!=null?Math.round(b.score*100)+'% metin uyumu':'OCR tahmini'}</span></div><button type="button" class="btn outline" data-ocr="${i}">Bilgileri Kullan</button></div>`).join(''):'<p class="muted">Eşleşme bulunamadı. Elle girebilirsiniz.</p>')+
-        `<details><summary>Okunan ham metni görüntüle</summary><pre class="ocr-raw">${escapeHTML(recognized.slice(0,1500))}</pre></details>`;
-      if(ocrCandidates[0]&& (ocrCandidates[0].score||0)>=0.69){applyOCRBook(ocrCandidates[0]);q('#ocrStatus').textContent='Yüksek benzerlik bulunan bilgiler otomatik dolduruldu. Lütfen doğrulayın.';}
-      else if(ocrCandidates.length===1&&ocrCandidates[0].score==null){applyOCRBook(ocrCandidates[0]);q('#ocrStatus').textContent='OCR tahmini başlığa aktarıldı. Lütfen doğrulayın.';}
-      else q('#ocrStatus').textContent='Önerilerden doğru kitabı seçin. Bilgiler önceden kontrol edilmeden kaydedilmez.';
-    }catch(e){q('#ocrStatus').textContent='Kapak okunamadı: '+e.message;toast('OCR işlemi tamamlanamadı: '+e.message,true);}
-    finally{btn.disabled=false;btn.textContent='✦ Kapağı Oku ve Bilgileri Bul';}
-  }
   async function install(){
     if(installEvent){try{await installEvent.prompt();const result=await installEvent.userChoice;installEvent=null;if(result.outcome==='accepted')closeDialog('installDialog');}catch(e){toast('Yükleme istemi açılamadı; tarayıcı menüsünü kullanın.',true);}}
     else openDialog('installDialog');
@@ -375,8 +410,9 @@
     qa('[data-close]').forEach(btn=>btn.addEventListener('click',()=>closeDialog(btn.dataset.close)));
     qa('.dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target===d)d.close();}));
     q('#scanDialog').addEventListener('close',stopScan);
+    q('#bookDialog').addEventListener('close',discardScreenshot);
     q('#menuBtn').addEventListener('click',()=>q('#sidebar').classList.toggle('open'));
-    q('#backupNav').addEventListener('click',()=>openDialog('dataDialog'));
+    q('#backupNav').addEventListener('click',()=>{if(mustAdmin())openDialog('dataDialog');});
     q('#installNav').addEventListener('click',install);
     q('#installPromptBtn').addEventListener('click',install);
     q('#wishAddBtn').addEventListener('click',()=>openBook(null,true));
@@ -390,10 +426,27 @@
     q('#authorCheckInput').addEventListener('input',()=>renderCheck(q('#checkInput').value,q('#authorCheckInput').value,el.full));
     q('#fullCheckBtn').addEventListener('click',()=>renderCheck(q('#checkInput').value,q('#authorCheckInput').value,el.full));
     q('#bookForm').addEventListener('submit',saveBook);
+    q('#shareBtn').addEventListener('click',shareLink);
+    q('#authBtn').addEventListener('click',doAuthButton);
+    q('#authForm').addEventListener('submit',doLogin);
+    q('#coverScreenshot').addEventListener('change',async e=>{await selectScreenshot(e.target.files?.[0]);});
+    q('#coverOcrBtn').addEventListener('click',()=>recognizeCover());
+    q('#coverSearchBtn').addEventListener('click',()=>searchCoverText());
+    document.addEventListener('paste',e=>{
+      if(!canEdit()||!q('#bookDialog').open)return;
+      const file=Array.from(e.clipboardData?.items||[]).find(x=>x.type.startsWith('image/'))?.getAsFile();
+      if(file){e.preventDefault();selectScreenshot(file);}
+    });
+    q('#ocrTextInput').addEventListener('input',()=>{q('#coverSearchBtn').disabled=!q('#ocrTextInput').value.trim();});
+    q('#coverCandidates').addEventListener('click',e=>{
+      const button=e.target.closest('[data-candidate]');if(!button)return;
+      const candidate=coverCandidates[Number(button.dataset.candidate)];if(!candidate)return;
+      applyCoverCandidate(candidate);
+    });
     ['titleField','authorField','isbnField','seriesField','volumeField'].forEach(id=>q('#'+id).addEventListener('input',duplicateHint));
     document.addEventListener('click',e=>{
-      const edit=e.target.closest('[data-edit]');if(edit){if(!requireAdmin())return;const b=books.find(b=>b.id===edit.dataset.edit);if(b)openBook(b);return;}
-      const remove=e.target.closest('[data-remove]');if(remove){if(!requireAdmin())return;removeBook(remove.dataset.remove);}
+      const edit=e.target.closest('[data-edit]');if(edit){const b=books.find(b=>b.id===edit.dataset.edit);if(b)openBook(b);return;}
+      const remove=e.target.closest('[data-remove]');if(remove)removeBook(remove.dataset.remove);
     });
     q('#isbnLookupBtn').addEventListener('click',isbnLookup);
     q('#exportJsonBtn').addEventListener('click',exportJSON);
@@ -401,36 +454,14 @@
     q('#importBtn').addEventListener('click',()=>q('#importFile').click());
     q('#importFile').addEventListener('change',async e=>{await importFile(e.target.files[0]);e.target.value='';});
     q('#resetBtn').addEventListener('click',async()=>{
-      if(!requireAdmin())return;
-      const result=L.mergeBooks(books,initialBooks());
-      if(!result.added){toast('Başlangıç listesindeki 57 kitap zaten bulutta.');return;}
-      if(!confirm(`${result.added} eksik başlangıç kitabı bulut koleksiyonuna eklenecek. Devam edilsin mi?`))return;
-      try{await C.addMany(result.books.slice(books.length));await loadCloudBooks();closeDialog('dataDialog');toast(`${result.added} başlangıç kitabı eklendi.`);}
-      catch(e){toast('İlk katalog yüklenemedi: '+e.message,true);}
-    });
-    q('#loginNav').addEventListener('click',()=>{if(!readonlyLink)openDialog('authDialog');});
-    q('#logoutBtn').addEventListener('click',async()=>{await C.signOut();admin=false;updateRoleUI();renderAll();toast('Yönetici oturumu kapatıldı.');});
-    q('#authForm').addEventListener('submit',async e=>{
-      e.preventDefault();if(readonlyLink||!cloudOn)return;
-      const btn=q('#authSubmit');btn.disabled=true;q('#authError').hidden=true;
-      try{await C.signIn(q('#authEmail').value.trim(),q('#authPassword').value);admin=true;q('#authPassword').value='';closeDialog('authDialog');updateRoleUI();renderAll();await loadCloudBooks();toast('Yönetici girişi başarılı.');}
-      catch(err){admin=false;q('#authError').textContent=err.message;q('#authError').hidden=false;updateRoleUI();}
+      if(!mustAdmin())return;
+      if(!confirm('UYARI: GitHub kataloğu 57 başlangıç kitabıyla değiştirilecek. Önce JSON yedeği alın. Devam edilsin mi?'))return;
+      if(!confirm('Son onay: GitHub deposundaki katalog geri yüklensin mi?'))return;
+      const btn=q('#resetBtn');btn.disabled=true;
+      try{await cloud.replaceAll(initialBooks());await refreshCloud();closeDialog('dataDialog');toast('57 başlangıç kitabı GitHub deposuna yüklendi.');}
+      catch(e){await refreshCloud();toast('GitHub aktarımı yapılamadı: '+e.message,true);}
       finally{btn.disabled=false;}
     });
-    q('#shareBtn').addEventListener('click',()=>{
-      if(!requireAdmin())return;
-      q('#shareUrl').value=location.origin+location.pathname+'?view=1';openDialog('shareDialog');
-    });
-    q('#copyShareBtn').addEventListener('click',async()=>{
-      try{await navigator.clipboard.writeText(q('#shareUrl').value);toast('Görüntüleme bağlantısı kopyalandı.');}
-      catch(_){q('#shareUrl').focus();q('#shareUrl').select();toast('Bağlantıyı seçip kopyalayın.');}
-    });
-    q('#selectCoverBtn').addEventListener('click',()=>{if(canEdit())q('#coverFile').click();});
-    q('#takeCoverBtn').addEventListener('click',()=>{if(canEdit())q('#coverCamera').click();});
-    q('#coverFile').addEventListener('change',async e=>{await selectCover(e.target.files?.[0]);e.target.value='';});
-    q('#coverCamera').addEventListener('change',async e=>{await selectCover(e.target.files?.[0]);e.target.value='';});
-    q('#recognizeBtn').addEventListener('click',recognizeCover);
-    q('#ocrResults').addEventListener('click',e=>{const b=e.target.closest('[data-ocr]');if(b){const n=Number(b.dataset.ocr);if(ocrCandidates[n])applyOCRBook(ocrCandidates[n]);}});
     q('#scanBtn').addEventListener('click',startScan);q('#stopScanBtn').addEventListener('click',()=>closeDialog('scanDialog'));
     q('#themeBtn').addEventListener('click',()=>{document.body.classList.toggle('dark');try{localStorage.setItem(KEY+'_theme',document.body.classList.contains('dark')?'dark':'light');}catch(e){}});
     window.addEventListener('online',updateConnection);window.addEventListener('offline',updateConnection);
@@ -443,11 +474,9 @@
       window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(e=>console.warn('Service worker etkinleştirilemedi:',e)));
     }
   }
-  books=loadBooks();
+  books=[];
   try{if(localStorage.getItem(KEY+'_theme')==='dark')document.body.classList.add('dark');}catch(e){}
-  bind();updateConnection();updateRoleUI();renderAll();registerSW();
-  if(cloudOn){
-    loadCloudBooks();
-    if(!readonlyLink&&C.hasStoredSession())C.isAdmin().then(ok=>{admin=ok;updateRoleUI();renderAll();}).catch(()=>{admin=false;updateRoleUI();});
-  }
+  window.addEventListener('focus',()=>{if(cloud.configured&&!q('#bookDialog').open)refreshCloud();});
+  setInterval(()=>{if(cloud.configured&&document.visibilityState==='visible'&&!q('#bookDialog').open)refreshCloud();},60000);
+  bind();updateConnection();setAccess('Bulut kataloğu açılıyor...');initializeCloud();registerSW();
 })();

@@ -1,16 +1,17 @@
 /* Tai_Soft Kitaplığım — versioned app-shell offline cache */
-const CACHE='taisoft-kitapligim-v2-20261204';
+const CACHE='taisoft-kitapligim-v3-20261204';
 const ASSETS=[
   './',
   './index.html',
   './manifest.webmanifest',
   './assets/styles.css',
   './assets/app.js',
-  './assets/cloud-config.js',
+  './assets/config.js',
   './assets/cloud.js',
-  './assets/cover-logic.js',
+  './assets/cover-ocr.js',
   './assets/logic.js',
   './assets/seed-data.js',
+  './data/books.json',
   './assets/tai-soft-logo.png',
   './assets/icon-192.png',
   './assets/icon-512.png',
@@ -83,10 +84,17 @@ self.addEventListener('fetch',event=>{
   if(request.method!=='GET')return;
   const url=new URL(request.url);
   if(url.origin!==self.location.origin)return;
-  // Özellikle cloud-config.js dağıtım sonrası eski önbellekten okunmamalı.
-  if(/\/assets\/(?:app|cloud|cloud-config|cover-logic|logic|seed-data)\.js$/.test(url.pathname)||/\/assets\/styles\.css$/.test(url.pathname)){
-    event.respondWith(fetch(request,{cache:'no-store'}).then(response=>{
-      if(response.ok){const clone=response.clone();caches.open(CACHE).then(c=>c.put(request,clone));}
+  // GitHub configuration and the public catalog should never be served stale while online.
+  if(url.pathname.endsWith('/data/books.json')){
+    const stable=new Request(new URL('./data/books.json',self.registration.scope));
+    event.respondWith(fetch(request).then(response=>{
+      if(response.ok){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(stable,copy));}
+      return response;
+    }).catch(()=>caches.match(stable)));return;
+  }
+  if(url.pathname.endsWith('/assets/config.js')){
+    event.respondWith(fetch(request).then(response=>{
+      if(response.ok){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(request,copy));}
       return response;
     }).catch(()=>caches.match(request)));return;
   }

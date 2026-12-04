@@ -1,101 +1,116 @@
-# Tai_Soft Kitaplığım v2.0 — Kapak OCR + Yönetici Yetkisi + Paylaşılan Salt Okunur Kitaplık
+# Tai_Soft Kitaplığım v3.0 — GitHub Pages + GitHub Yönetici Yetkisi
 
-**04.12.2026 | GitHub Pages / PWA | Windows, Android, iPhone**
+**Windows / Android / iPhone · PWA · 57 başlangıç kitabı · Kapaktan OCR**
 
-Bu sürüm, önceki **v1.0** projesinden geliştirilmiştir. İlk görseldeki **57 tekil kitap** ve küçük kapak görselleri aynen korunmuştur. Kullanıcıların başka bir kitaba sahip olup olmadığını kontrol etmeleri için bir **ortak kitaplık** sağlar.
+Bu sürümde **Supabase, SQL dosyası, ayrı veritabanı ve barındırılan sunucu yoktur.** Katalog `data/books.json` dosyasında tutulur; GitHub Pages bu dosyayı ziyaretçilere salt okunur sunar. Yönetici, kendi GitHub hesabına ait **fine-grained personal access token** (PAT) ile GitHub REST API üzerinden düzenleme yapar. Yetki GitHub hesabı ve deponun **Contents: Read and write** izniyle denetlenir. Ziyaretçiler düzenleme yapamaz.
 
-## Yeni özellikler
+> **Önemli fark:** Bu, GitHub kullanıcı adı/parolası ile sitede doğrudan OAuth oturumu açmak **değildir**. GitHub Pages statik barındırma hizmeti, güvenli OAuth kod değişimi için gereken bir sunucu sağlamaz. Ek sunucu olmadan yönetici düzenlemesi için depo ile sınırlandırılmış fine-grained PAT kullanılır. GitHub hesabı parolanızı **asla** uygulamaya girmeyin.
 
-- Kitap ekle/düzenle penceresindeki **Kapak / Ekran Görüntüsü Seç** ve **Kamerayla Çek** düğmelerinden görsel alınır (PNG/JPEG/WEBP, en çok 12 MB giriş).
-- **Kapağı Oku ve Bilgileri Bul** düğmesi, tarayıcıda Tesseract.js ile Türkçe + İngilizce OCR çalıştırır; ilk kullanımda internet ve OCR dil dosyası gerektirir.
-- Okunan metin, mevcut kitaplık ve **Open Library Search API** ile karşılaştırılır. Başlık, yazar, varsa ISBN ve yayınevi önerilir. **Yüksek benzerlikte alanlar ön doldurulur**; diğer sonuçlarda kullanıcı **Bilgileri Kullan** seçer. Hiç sonuç yoksa ham metindeki ilk satır tahmin olarak doldurulur. Kayıt otomatik kaydedilmez; yönetici bilgileri kontrol ederek **Kaydet** seçer.
-- Seçilen kapak JPEG'e küçültülür ve **yönetici tarafından kaydedildiğinde** Supabase Storage'a yüklenir; kayıt bütün ziyaretçilerde aynı kapakla görünür. Cihazda URL/önizleme geçicidir.
-- **Supabase Auth e-posta/parola**, `admin_users` sunucu tablosu ve **PostgreSQL Row Level Security (RLS)** ile sadece yönetici INSERT/UPDATE/DELETE gerçekleştirebilir. Yetki sadece arayüzde düğme gizlemeye dayanmaz.
-- Ziyaretçiler hiçbir hesap açmadan kitapları görüntüleyebilir, arayabilir ve satın alma öncesi mükerrerlik kontrolü yapabilir. **Yönetici → Paylaş** düğmesi `?view=1` biçiminde salt okunur bağlantı üretir. Bu sayfada yönetici girişi ve düzenleme düğmeleri gizlenir.
-- Bulut açıkken cihazlar **ortak çevrimiçi katalog** üzerinden kitapları senkronize eder. Çevrimdışı son görülen kopya açılabilir; **çevrimdışıyken düzenleme/kayıt yapılamaz**.
-- Önceki ISBN barkod kontrolü, ISBN doğrulaması, kitap durumu, seri ayrımı, alışveriş araması, JSON/CSV yedekleme ve PWA özellikleri korunmuştur.
+## 1. GitHub'a yayınlama
 
-## Zorunlu bulut kurulumu (gerçek admin/veri güvenliği için)
+1. GitHub'da tercihen `taisoft-kitapligim` adlı **public** depo oluşturun. [Yeni depo oluştur](https://github.com/new)
+2. İndirdiğiniz ZIP içindeki **`TaiSoft_Kitapligim_GitHub/` klasörünün içeriğini** (`index.html`, `assets/`, `data/`, `.github/`, `sw.js`, vb.) doğrudan deponun kök dizinine yükleyin. Klasörü tek başına üst dizin olarak bırakmayın. `.github/workflows/deploy.yml` dosyasının da yüklendiğini doğrulayın.
+3. Depoda **Settings → Pages → Build and deployment → Source: GitHub Actions** seçin. `main` dalına yapılan commit sonrası iş akışı siteyi yayınlar.
+4. URL (örnek): `https://KULLANICI.github.io/taisoft-kitapligim/`.
+5. Normal `kullanici.github.io/REPO/` adresinde uygulama GitHub kullanıcı adını ve depo adını otomatik algılar. **Özel alan adı**, farklı depo ya da **organizasyon** hesabında `assets/config.js` dosyasını düzenleyin:
 
-**GitHub Pages statik bir web barındırma hizmetidir. Tek başına kullanıcı rolleri, ortak veri veya güvenli yetki denetimi sağlayamaz.** Bu sürümde güvenlik ve ortak katalog için ayrı bir **Supabase projesi** kurulması gerekir.
-
-1. [supabase.com](https://supabase.com) sitesinde proje açın. **Project URL** ve **Publishable key / anon key** bilgilerini projenin Dashboard'undan alın.
-2. Supabase **SQL Editor** ekranında dosyadaki `supabase/01_schema_rls.sql` SQL'inin tamamını proje sahibi yetkisiyle çalıştırın. Bu işlem `public.books`, `public.admin_users`, RLS politikaları ve `kitap-kapaklari` Storage bucket'ını oluşturur.
-3. Supabase Dashboard → **Authentication → Users** bölümünde sadece kendiniz için bir kullanıcı oluşturun (e-posta/parola). Kullanıcının **UUID** değerini kopyalayın. Ziyaretçiler için kullanıcı oluşturmayın.
-4. **SQL Editor** üzerinden (UUID'yi gerçek kullanıcı UUID'siyle değiştirerek) şu sorguyu çalıştırın:
-
-   ```sql
-   insert into public.admin_users(user_id)
-   values ('YONETICI_KULLANICI_UUID');
-   ```
-
-5. Projedeki `assets/cloud-config.js` dosyasını açın. **Yalnızca** `url` alanına Project URL, `anonKey` alanına **publishable / anon** anahtarını yazın. `service_role`, `sb_secret_...` veya herhangi bir özel anahtar, **e-posta ya da yönetici parolası** kesinlikle dosyalara yazılmamalı.
-6. Proje dosyalarını GitHub'a yükleyin (aşağıdaki kurulum). Site üzerinden **Yönetici Girişi** yapın. Supabase'de yönetici olarak tanımlanmış e-posta ve parolayı girin.
-7. **Yedekle ve Aktar → Eksik Başlangıç Kitaplarını Ekle** seçeneğine basın. 57 kitap boş kataloğa aktarılır. Bu işlem mevcut kitapları silmez; daha önce eklenenleri mükerrerlik kontrolünden geçirir.
-8. Başkalarıyla paylaşmak için **↗ Paylaş → Bağlantıyı Kopyala** seçin. Paylaşılanlar sadece okuma ve arama yapabilir.
-
-**Kurulum yapılmazsa uygulama yalnızca 57 kitaplık örnek kataloğu salt okunur biçimde gösterir.** Bu güvenli bir varsayılandır; yalnızca tarayıcıdaki bir admin parolasıyla sahte yetki oluşturulmaz.
-
-**Gizlilik / bağlantının kapsamı:** Supabase politikası kitap listesini `anon` rolüne de okuma izniyle açar. `?view=1` bağlantısı erişimi kısıtlayan **gizli bir davetiye değildir**; ana siteyi bilen veya bulan herkes kitabın tüm kayıt verisini okuyabilir. `notlar`, `raf` gibi alanlarda gizli adres, kimlik, telefon vb. bilgileri saklamayın. Sadece davet edilen hesaplara özel görüntüleme istenirse ayrıca viewer hesabı ve SELECT RLS kısıtı tasarlanmalıdır.
-
-## GitHub Pages'e dağıtım
-
-1. GitHub'da örneğin `taisoft-kitapligim` deposu oluşturun.
-2. ZIP dosyasından çıkan **proje klasörünün içindeki dosyaları** depo ana dizinine yükleyin (`index.html`, `assets`, `supabase`, `.github`, `sw.js` vb.). `cloud-config.js` düzenlenmiş olmalı.
-3. GitHub deposunda **Settings → Pages → Build and deployment → Source → GitHub Actions** seçin.
-4. `Actions` sekmesinde mevcut `.github/workflows/deploy.yml` işleminin bittiğini doğrulayın. Gerçek site URL'sini **Settings → Pages** bölümünden alın.
-5. Kişisel yöneticilik için siteyi `https://.../taisoft-kitapligim/`, görüntüleme için `https://.../taisoft-kitapligim/?view=1` adresinde açın. URL yalnızca örnektir; deponuzun gerçek adresini kullanın.
-
-**v1.0 verileri:** v1.0'da tarayıcınıza yaptığınız kayıtlar yerel olarak durur ancak yeni güvenli bulut koleksiyonuna otomatik **aktarılmaz**. v1.0'da önce **JSON yedeği indirip**, v2.0 bulut girişinden sonra **Yedekle ve Aktar → İçe Aktar** ile yükleyin. Bulut açıkken JSON/CSV dışa ve içe aktarma yalnızca yöneticide görünür.
-
-## Telefon ve Windows'a yükleme
-
-| Platform | Yöntem |
-| --- | --- |
-| Windows 10/11 | Chrome / Edge → siteyi aç → uygulama yükle (PWA) |
-| Android | Chrome → menü → **Uygulamayı yükle** veya **Ana ekrana ekle** |
-| iPhone / iPad | Safari → **Paylaş → Ana Ekrana Ekle** |
-
-Bu PWA'dır; Windows EXE, Android APK veya iOS IPA dosyası **değildir**. OCR, kamera, oturum ve senkronizasyon için HTTPS ve uygun tarayıcı izinleri gerekir. iPhone'da bazı HEIC görüntüleri doğrudan desteklenmeyebilir; ekran görüntüsü PNG veya JPEG tercih edin.
-
-## Dış hizmetler ve sınırlamalar
-
-- **OCR:** Tesseract.js `6.0.1`, jsDelivr CDN, Türkçe ve İngilizce dil dosyaları. Taramada görüntü tarayıcıda işlenir; kapaktan okunan kelimeler çevrimiçi katalog sorgusunda Open Library'ye iletilir. Yüklenen kapak ancak yönetici kaydı onayladığında Supabase Storage'a aktarılır.
-- **Katalog:** Open Library verileri her baskıyı kapsamayabilir. Özellikle ISBN kapakta basılmıyorsa katalogda önerilen ISBN o baskıyı temsil etmeyebilir. Yanlış öneri için **Bilgileri Kullan** seçmeyin veya formu elle düzeltin. Öneriler kesin kanıt değildir.
-- **Kamera:** `capture="environment"` mobil cihazlarda işletim sistemi/tarayıcıya göre çalışır; çalışmazsa dosyadan ekran görüntüsü seçin.
-- **Bulut:** Supabase ücretsiz/kotalı planları değişebilir. Sunucu kapalıyken veya çevrimdışı iken yenileme ve değişiklik yapılamaz.
-- **Hesap:** Parola yalnızca Supabase Auth'a iletilir; kodda tutulmaz. Yönetici oturum belirteci tarayıcı `localStorage` alanında saklanır; ortak bilgisayarda yönetici çıkışı yapın.
-- **Paylaşım:** Viewer modunda butonlar gizli olsa da gerçek kısıtlama SQL RLS politikalarıyla uygulanır. Bu dosyayı çalıştırmadan yalnızca arayüzü değiştirmek güvenli olmaz.
-
-## Dosyalar
-
-```text
-index.html                  Yönetici / görüntüleyici arayüzü, fotoğraf ekleme ve OCR alanı
-assets/app.js               Kayıt, paylaşım, oturum, fotoğraf, bulut senkronizasyonu
-assets/cloud-config.js      Sizin proje URL ve public key yapılandırmanız
-assets/cloud.js             Supabase REST / Auth / Storage istemcisi
-assets/cover-logic.js       OCR/ISBN temizleme ve kitap önerilerinin puanlanması
-assets/logic.js             Temel mükerrerlik, ISBN ve CSV iş kuralları
-assets/seed-data.js         57 kitaplık örnek/başlangıç kataloğu
-assets/covers/              57 kapak küçük görseli
-assets/styles.css           Duyarlı arayüz / koyu tema
-sw.js                       PWA servis çalışanı / çevrimdışı önbellek
-manifest.webmanifest        PWA tanımı
-supabase/01_schema_rls.sql  RLS, rol tablosu ve güvenli kapak yükleme kuralları
-tests/                      Mantık, kapak algılama ve bulut istemcisi testleri
-.github/workflows/          GitHub Pages yayınlama
+```js
+window.TAI_CONFIG={
+  githubOwner:'GITHUB_SAHIBI',
+  githubRepo:'taisoft-kitapligim',
+  githubBranch:'main',
+  githubAdminLogin:'YONETICI_GITHUB_KULLANICISI'
+};
 ```
 
-## Yerel geliştirme ve testler
+Bu dosyaya **token, parola veya başka gizli anahtar yazmayın**. `githubAdminLogin` boş bırakılırsa `githubOwner` yönetici kabul edilir.
+
+## 2. GitHub yöneticisi olarak oturum açma
+
+1. GitHub hesabınıza giriş yapın. [Fine-grained token oluşturma](https://github.com/settings/personal-access-tokens/new) sayfasını açın.
+2. `Resource owner`: kitaplık deposuna sahip GitHub kullanıcı hesabınız (organizasyonsa ilgili organizasyon). `Repository access`: **Only select repositories** → yalnızca kitaplık deponuz.
+3. `Repository permissions`: **Contents → Read and write**. `Metadata → Read` GitHub tarafından otomatik verilir. **Administration, Actions, Secrets, Workflows gibi başka yazma yetkileri vermeyin.** Kısa bitiş tarihi seçin.
+4. Oluşturulan token'ı **güvenli biçimde** kopyalayın. Kimseyle paylaşmayın; GitHub deposuna, ekran görüntüsüne, uygulama kaynak koduna veya sohbet mesajına yapıştırmayın.
+5. Uygulamayı kendi cihazınızdan (HTTPS GitHub Pages adresi) açın → **Yönetici Girişi** → token'ı girin → **GitHub ile Yetkilendir**.
+6. Uygulama GitHub `/user` endpoint'i ile kullanıcıyı doğrular ve yapılandırılmış `githubAdminLogin` ile karşılaştırır. Her yazma işleminde GitHub, token'ın ilgili depoya yazma yetkisini ayrıca denetler. **Depo sahibi/izin vermediğiniz hesaplar düzenleme yapamaz.**
+7. **Yönetici · Çıkış** token'ı uygulama belleğinden siler. Sayfa yenilendiğinde veya PWA kapatıldığında yeniden girmeniz gerekir; token `localStorage`, GitHub Pages kodu veya `data/books.json` içine kaydedilmez.
+
+> `401`: token yanlış veya süresi bitmiş olabilir. `403`: yazma izni, organizasyon onayı ya da GitHub API limiti sorunu olabilir. `404`: depo/dal/dosya yolu veya token erişimi yanlış olabilir. Korunan `main` dalı doğrudan commit'e izin vermiyorsa depo kurallarını gözden geçirin.
+
+## 3. Paylaşılan kitaplık — yalnızca görüntüleme
+
+Herkese göndereceğiniz bağlantı:
+
+```
+https://KULLANICI.github.io/taisoft-kitapligim/?view=public
+```
+
+Bu bağlantı **yalnızca Kitaplığım** sayfasını, kitap adlarını, kapakları, ISBN/seri bilgilerini ve arama araçlarını gösterir. **Yeni Kitap**, **Düzenle**, **Sil**, **Yedekle/İçe Aktar**, **Alacaklarım** ve **Yönetici Girişi** düğmeleri yoktur. `view=public` düğmeleri gizleyen bir kolaylık seçeneğidir; gerçek düzenleme güvenliğini GitHub'ın repo yazma yetkisi sağlar.
+
+**Güvenlik sınırı:** GitHub Pages ve `data/books.json` herkese açıktır; bu nedenle bu dosyaya asla gizli bilgi yazmayın. Uygulama kayıtlarını yayınlamadan önce `notes`, `shelf` ve `wishlist` bilgilerini siler. Yöneticinin özel notları, raf adları ve Alacaklarım listesi sadece ilgili tarayıcıdaki yerel depolamada tutulur. Bunlar **diğer cihazlarla otomatik senkronize olmaz** ve aynı cihazı kullanan kişiler tarafından görülebilir; güvenli kişisel cihaz kullanın. Başka cihazda bu özel verileri kullanmak için JSON yedeğini güvenli şekilde aktarın.
+
+## 4. Kitap ekleme — kapak ekran görüntüsünden otomatik bilgi alma
+
+1. Yönetici girişi yapın → **Kitap Ekle**.
+2. Kitabın kapak fotoğrafını veya ekran görüntüsünü **PNG, JPEG, WebP** olarak seçin (PC'de Ctrl+V ile yapıştırabilirsiniz).
+3. **Tesseract.js OCR** tarayıcı içinde kapaktaki metni okur (ilk kullanımda OCR kütüphanesi ve Türkçe/İngilizce dil verisi internetten indirilebilir). Görsel Open Library'ye gönderilmez; tanınan metin sorguya dönüştürülür.
+4. Başlık/yazar önerileri Open Library sonuçlarıyla eşleştirilir; belirsiz sonuçları **siz seçersiniz**. ISBN mevcutsa kontrol edilir. **Otomatik doldurma doğruluk garantisi değildir; kaydetmeden önce inceleyin.**
+5. **Kaydet** ile kitap verileri GitHub deposundaki `data/books.json` dosyasına commit edilir. Seçilen kapak küçük WebP/PNG dosyası olarak `assets/covers/upload-...` yoluna kaydedilir (katalog kitapları için). Kitabın ve kapağın GitHub Pages'de görünmesi yayının güncellenmesinden sonra olabilir.
+6. **Alacaklarım** listesindeki görseller, bu listeyi herkese açık GitHub deposuna sızdırmamak için GitHub'a yüklenmez.
+
+## 5. Veri yönetimi ve yedekleme
+
+- **GitHub kataloğu**: sadece kitaplıkta olan/okunan/ödünç verilen kitaplar. GitHub API'ye yapılan her değişiklik commit oluşturur, depo geçmişinden geri alınabilir.
+- **Özel yerel veriler**: Alacaklarım, kişisel notlar, raf bilgileri. Yalnızca yönetici tarayıcısının `localStorage` alanına yazılır. Cihaz değiştirirken **JSON dışa aktarımını** kullanın.
+- **Yedekleme**: Yönetici → Yedekle ve Aktar → JSON / CSV. JSON kişisel bilgileri de içerir; koruyun. JSON/CSV içe aktarma yeni kayıtları ekler, mevcut ISBN/başlıkları birleştirir.
+- **57 kitaplık başlangıç**: İlk kurulumda `data/books.json` zaten 57 kitapla gelir. **57 Başlangıç Kitabını GitHub'a Yükle** yalnızca kataloğu sıfırlamak isterseniz kullanın.
+- **Çevrimdışı**: En son görüntülenen katalog önbellekte kullanılabilir. GitHub'a kayıt eklemek/düzenlemek ve OCR için internet gerekir. Güncel kitap listesinin gelmesi GitHub Pages yayınına bağlıdır.
+- **Veri büyüklüğü**: Bu sürüm tek JSON dosyasına yazar; çok büyük koleksiyonlar için sayfalama veya farklı sunucu mimarisi gerekebilir. GitHub API çağrı/commit sınırlarına tabidir.
+
+## 6. Windows, Android ve iPhone
+
+Uygulamayı HTTPS üzerinden GitHub Pages adresinde açın. Windows'ta Edge/Chrome **Uygulamayı yükle**, Android'de Chrome **Ana ekrana ekle / Uygulamayı yükle**, iPhone'da Safari **Paylaş → Ana Ekrana Ekle**. Kamera ile barkod okuma tarayıcının `BarcodeDetector` desteğine bağlıdır; desteklenmiyorsa ISBN elle girilebilir.
+
+## 7. Klasör ve testler
+
+```
+TaiSoft_Kitapligim_GitHub/
+├─ index.html
+├─ assets/
+│  ├─ app.js                 # arayüz, kitap ekleme/OCR
+│  ├─ cloud.js               # GitHub API + admin + özel yerel kayıtlar
+│  ├─ config.js              # yalnızca açık GitHub repo bilgisi
+│  ├─ logic.js               # ISBN, kitap eşleştirme, CSV
+│  ├─ cover-ocr.js           # OCR sonrası kitap eşleştirme
+│  ├─ seed-data.js           # ilk 57 kitap
+│  ├─ covers/                # ilk kapaklar; yeni kapaklar git commit olur
+│  └─ ...
+├─ data/books.json           # herkese açık kitaplık (57 kitapla başlar)
+├─ .github/workflows/deploy.yml
+├─ sw.js
+├─ manifest.webmanifest
+├─ tests/test-logic.cjs
+├─ tests/test-github.cjs
+├─ tests/test-ocr.cjs
+└─ README_TR.md
+```
+
+Node.js kurulu bilgisayarda terminalden:
 
 ```bash
-python -m http.server 8000
-# tarayıcı: http://localhost:8000
 node tests/test-logic.cjs
-node tests/test-cover.cjs
-node tests/test-cloud.cjs
+node tests/test-ocr.cjs
+node tests/test-github.cjs
 ```
 
-`file://` protokolünde PWA servis çalışanı ve bazı API'ler çalışmaz. Bulut ve OCR için gerçek bağlantı gerekir. Testler saf mantık/mocked HTTP davranışlarını doğrular; **gerçek Supabase hesabı, gerçek cihaz ve OCR doğruluğu için uçtan uca test yapılmadıysa bunlar ayrıca doğrulanmalıdır.**
+Statik önizleme için `python -m http.server 8000` ardından `http://localhost:8000/`. GitHub depo ayarları localhost'ta otomatik algılanmaz; canlı admin testi için `assets/config.js` değerlerini belirtin.
 
-**Görsel hakları:** Kapak ve Tai_Soft logo görselleri yüklenen/türetilen referanslardan alınmıştır. Kitap kapakları yayınevi ve tasarım sahiplerinin haklarına tabi olabilir. Genel GitHub deposunda yayımlama öncesi hakları gözden geçirin.
+**Test kapsamı:** Mantıksal kitap kontrolü, 57 başlangıç kitabı, Türkçe başlık eşleştirme, OCR eşleştirme yardımcıları, GitHub API sahte cevaplarıyla kimlik doğrulama/yanlış kullanıcı, eşzamanlı yazma çakışması, katalog yazma, özel verilerin ayrıştırılması, token'ın saklanmaması ve GitHub kapak gönderimi. **Gerçek GitHub token'ı, GitHub Pages canlı yayını ve fiziksel Android/iPhone cihaz testi bu pakette yapılmadı**; canlıya aldıktan sonra kontrol edin.
+
+## GitHub güvenlik ve referans bağlantıları
+
+- [GitHub fine-grained token yönetimi](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
+- [GitHub Contents REST API / dosya oluşturma ve güncelleme](https://docs.github.com/en/rest/repos/contents)
+- [GitHub Pages yayını](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site)
+
+**Tai_Soft Kitaplığım** — kişisel kitap arşivi yönetimi ve mükerrer satın almayı önleme.
