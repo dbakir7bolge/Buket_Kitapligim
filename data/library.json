@@ -1,7 +1,25 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-04T18:06:20.628Z",
+  "updatedAt": "2026-12-04T18:07:58.526Z",
   "books": [
+    {
+      "id": "af9b7e41-aec8-4e9b-9f60-5b5de35c7ca9",
+      "title": "Bil bakalım ben kimim",
+      "author": "M.J. arlidge",
+      "isbn": "",
+      "series": "",
+      "volume": "",
+      "status": "wishlist",
+      "copies": 1,
+      "format": "basılı",
+      "shelf": "",
+      "notes": "",
+      "publisher": "",
+      "addedAt": "2026-12-04T18:07:55.301Z",
+      "source": "manual",
+      "needsReview": false,
+      "cover": "assets/covers/custom/af9b7e41-aec8-4e9b-9f60-5b5de35c7ca9-1796407675557.webp"
+    },
     {
       "id": "39a6ab28-4dc5-48fd-9aa1-3d1ed78b99dc",
       "title": "KRISTIN",
