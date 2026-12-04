@@ -1,7 +1,25 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-04T00:00:00Z",
+  "updatedAt": "2026-12-04T17:48:19.271Z",
   "books": [
+    {
+      "id": "39a6ab28-4dc5-48fd-9aa1-3d1ed78b99dc",
+      "title": "KRISTIN",
+      "author": "",
+      "isbn": "",
+      "series": "",
+      "volume": "",
+      "status": "wishlist",
+      "copies": 1,
+      "format": "basılı",
+      "shelf": "",
+      "notes": "",
+      "publisher": "",
+      "addedAt": "2026-12-04T17:48:16.670Z",
+      "source": "manual",
+      "needsReview": false,
+      "cover": "assets/covers/custom/39a6ab28-4dc5-48fd-9aa1-3d1ed78b99dc-1796406496810.webp"
+    },
     {
       "id": "seed-001",
       "title": "Böğürtlen Mucizesi",
